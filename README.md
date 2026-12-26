@@ -24,7 +24,7 @@ Declarative NixOS configurations for small autonomous development machines.
 On Linux with Nix installed, `make` invokes `nix` directly. On macOS, `gmake` runs inside a `linux/arm64` `nixos/nix` Docker container backed by a persistent `automata-nix` volume.
 
 ```bash
-# Check formatting, lint, and upgrade/auth scripts
+# Check formatting, lint, workflows, and upgrade/auth scripts
 gmake check
 
 # Build the heron system toplevel
@@ -32,6 +32,29 @@ gmake build HOST=heron
 
 # Build a flashable Raspberry Pi 5 SD image (writes build/heron.img.zst)
 gmake image HOST=heron
+```
+
+### Building in CI
+
+The `image` workflow builds the same image on an ARM runner. Trigger it by hand, then download the artifact once the run finishes:
+
+```bash
+gh workflow run image.yml -f host=heron
+gh run list --workflow image.yml
+gh run download <run-id> -n sd-image-heron -D build
+```
+
+Publishing a GitHub release also runs the workflow and attaches both files to that release:
+
+```bash
+gh release download <tag> -p 'heron.img.zst*' -D build
+```
+
+Verify the checksum before flashing:
+
+```bash
+cd build
+sha256sum --check heron.img.zst.sha256   # macOS: shasum -a 256 -c heron.img.zst.sha256
 ```
 
 ## Flashing `heron`
@@ -133,6 +156,7 @@ sudo nixos-rebuild switch --rollback
 2. Set `networking.hostName`, `nixpkgs.hostPlatform`, `fileSystems`, `automata.autoUpgrade.flake = "github:jamesaorson/automata#<name>"`, and `system.stateVersion`.
 3. Register `nixosConfigurations.<name>` (and optionally `sd-image-<name>`) in `flake.nix`.
 4. Add `make build HOST=<name>` to `.github/workflows/check.yml`.
+5. If the host has an `sd-image-<name>` output, add `<name>` to the `host` options in `.github/workflows/image.yml`.
 
 ## License
 

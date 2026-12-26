@@ -111,6 +111,7 @@
             pkgs.runCommand "lint"
               {
                 nativeBuildInputs = [
+                  pkgs.actionlint
                   pkgs.findutils
                   pkgs.nixfmt
                   pkgs.statix
@@ -122,6 +123,7 @@
                 find . -name '*.nix' -print0 | xargs -0 nixfmt --check
                 statix check .
                 deadnix --fail .
+                actionlint .github/workflows/*.yml
                 touch "$out"
               '';
 
