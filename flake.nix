@@ -125,6 +125,11 @@
                 touch "$out"
               '';
 
+          makefile = pkgs.runCommand "check-makefile" { nativeBuildInputs = [ pkgs.gnumake ]; } ''
+            bash ${./tests/makefile.sh} ${self}
+            touch "$out"
+          '';
+
           scripts =
             pkgs.runCommand "check-scripts"
               {
