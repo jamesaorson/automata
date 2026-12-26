@@ -17,6 +17,7 @@ Declarative NixOS configurations for small autonomous development machines.
 - `modules/ai-clis.nix` — Coding CLI tools and `ai-auth-status` headless login helper.
 - `modules/auto-upgrade.nix` — Idle-aware scheduled flake self-upgrade (`automata-is-busy`, `automata-auto-upgrade`, systemd timer).
 - `pkgs/` — Standalone derivations for CLIs packaged directly from upstream binaries (`agy`, `grok-cli`, `t3-cli`).
+- `tests/makefile.sh` — Tests for the remote operations `make` targets (part of `gmake check`).
 - `tests/host.nix` — NixOS VM integration test (`packages.<system>.vm-test`).
 
 ## Building
@@ -24,7 +25,7 @@ Declarative NixOS configurations for small autonomous development machines.
 On Linux with Nix installed, `make` invokes `nix` directly. On macOS, `gmake` runs inside a `linux/arm64` `nixos/nix` Docker container backed by a persistent `automata-nix` volume.
 
 ```bash
-# Check formatting, lint, and upgrade/auth scripts
+# Check formatting, lint, upgrade/auth scripts, and remote operations targets
 gmake check
 
 # Build the heron system toplevel
@@ -126,6 +127,34 @@ journalctl -u automata-auto-upgrade.service -n 50
 # Roll back to the previous NixOS generation
 sudo nixos-rebuild switch --rollback
 ```
+
+## Remote Operations
+
+Manage a deployed host over SSH from a checkout of this repository:
+
+```bash
+# Build the local checkout and switch the host to it
+gmake deploy
+
+# Show the deployed revision, busy/idle state, upgrade timer, and recent upgrade logs
+gmake status
+
+# Switch back to the previous generation and print the resulting generation and revision
+gmake rollback
+
+# Address another host, or a host that is not reachable over mDNS
+gmake status HOST=<name>
+gmake deploy HOST=heron TARGET=james@192.0.2.10
+```
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HOST` | `heron` | Flake configuration to deploy (`.#<HOST>`) |
+| `TARGET` | `james@$(HOST).local` | SSH destination |
+
+`status` and `rollback` only need `ssh`. `deploy` needs `nixos-rebuild` locally and the ability to build for the host's architecture; it does not run through the macOS Docker wrapper.
+
+Auto-upgrades stay active after `deploy` and `rollback`: once idle, the host switches back to `main` if its revision differs. Create an inhibit file first (see [Useful Commands](#useful-commands)) to keep the deployed or rolled-back generation.
 
 ## Adding a Host
 

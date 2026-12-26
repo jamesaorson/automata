@@ -1,4 +1,5 @@
 HOST ?= heron
+TARGET ?= james@$(HOST).local
 NIX_IMAGE ?= nixos/nix:2.36.0
 NIX_VOLUME ?= automata-nix
 NIX_PLATFORM ?= linux/arm64
@@ -23,7 +24,7 @@ NIX_RUN = docker run --rm --platform $(NIX_PLATFORM) \
 	$(NIX_IMAGE) sh -c '$(1)'
 endif
 
-.PHONY: build image build/clis check fix update clean
+.PHONY: build image build/clis check fix update deploy status rollback clean
 
 build: ## Build the NixOS system toplevel for HOST
 	$(call NIX_RUN,nix $(EXTRA_FLAGS) build .#nixosConfigurations.$(HOST).config.system.build.toplevel -o result-$(HOST))
@@ -43,6 +44,30 @@ fix: ## Format Nix files
 
 update: ## Update flake.lock
 	$(call NIX_RUN,nix $(EXTRA_FLAGS) flake update)
+
+deploy: ## Build HOST from this checkout and switch TARGET to it over SSH
+	@command -v nixos-rebuild >/dev/null 2>&1 || { \
+		echo "nixos-rebuild not found; run this from NixOS, or from Linux with Nix inside: nix shell nixpkgs#nixos-rebuild-ng" >&2; \
+		echo "To deploy the published main branch instead: ssh $(TARGET) sudo systemctl start automata-auto-upgrade.service" >&2; \
+		exit 1; }
+	nixos-rebuild switch --flake .#$(HOST) --target-host $(TARGET) --sudo
+
+# sudo lets automata-is-busy query the T3 threads of the configured user.
+status: ## Show the revision, busy state, upgrade timer, and recent upgrade logs of TARGET
+	@ssh $(TARGET) ' \
+		echo "== revision"; cat /etc/automata-flake-rev; echo; \
+		echo "== activity"; \
+		if ! command -v automata-is-busy >/dev/null; then echo "unknown: automata-is-busy not installed"; \
+		elif reason="$$(sudo automata-is-busy)"; then echo "busy: $$reason"; \
+		else echo idle; fi; \
+		echo "== timer"; systemctl --no-pager status automata-auto-upgrade.timer; \
+		echo "== recent upgrades"; journalctl --no-pager -n 20 -u automata-auto-upgrade.service'
+
+rollback: ## Roll TARGET back to its previous generation and print the result
+	@ssh $(TARGET) ' \
+		sudo nixos-rebuild switch --rollback && \
+		printf "generation: " && readlink /nix/var/nix/profiles/system && \
+		printf "revision: " && cat /etc/automata-flake-rev && echo'
 
 clean: ## Remove local build symlinks and image artifacts
 	rm -rf result result-* build
