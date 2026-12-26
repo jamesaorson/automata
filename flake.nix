@@ -82,29 +82,40 @@
         system:
         let
           pkgs = pkgsFor system;
-          scriptSys = lib.nixosSystem {
-            inherit system;
-            modules = [
-              {
-                nixpkgs.overlays = [ self.overlays.default ];
-                system.stateVersion = "26.11";
-                automata.autoUpgrade = {
-                  enable = true;
-                  flake = "github:jamesaorson/automata#heron";
-                };
-              }
-              ./modules/auto-upgrade.nix
-              ./modules/ai-clis.nix
-            ];
+          mkScriptSys =
+            autoUpgrade:
+            lib.nixosSystem {
+              inherit system;
+              modules = [
+                {
+                  nixpkgs.overlays = [ self.overlays.default ];
+                  system.stateVersion = "26.11";
+                  automata.autoUpgrade = {
+                    enable = true;
+                    flake = "github:jamesaorson/automata#heron";
+                  }
+                  // autoUpgrade;
+                }
+                ./modules/auto-upgrade.nix
+                ./modules/ai-clis.nix
+              ];
+            };
+          scriptSys = mkScriptSys { };
+          midnightSys = mkScriptSys {
+            rebootWindow = {
+              lower = "23:00";
+              upper = "02:00";
+            };
           };
           pkgByName =
-            name:
+            sys: name:
             lib.findFirst (
               p: (p.name or "") == name
-            ) (throw "missing package ${name}") scriptSys.config.environment.systemPackages;
-          isBusyPkg = pkgByName "automata-is-busy";
-          autoUpgradePkg = pkgByName "automata-auto-upgrade";
-          authStatusPkg = pkgByName "ai-auth-status";
+            ) (throw "missing package ${name}") sys.config.environment.systemPackages;
+          isBusyPkg = pkgByName scriptSys "automata-is-busy";
+          autoUpgradePkg = pkgByName scriptSys "automata-auto-upgrade";
+          midnightUpgradePkg = pkgByName midnightSys "automata-auto-upgrade";
+          authStatusPkg = pkgByName scriptSys "ai-auth-status";
         in
         {
           lint =
@@ -115,6 +126,8 @@
                   pkgs.nixfmt
                   pkgs.statix
                   pkgs.deadnix
+                  pkgs.gnugrep
+                  pkgs.shellcheck
                 ];
               }
               ''
@@ -122,6 +135,11 @@
                 find . -name '*.nix' -print0 | xargs -0 nixfmt --check
                 statix check .
                 deadnix --fail .
+                if [ -d scripts ]; then
+                  find scripts -type f \
+                    \( -name '*.sh' -o -exec grep -qE '^#!.*\b(ba|da|k)?sh\b' {} \; \) \
+                    -print0 | xargs -0 -r shellcheck
+                fi
                 touch "$out"
               '';
 
@@ -131,6 +149,7 @@
                 nativeBuildInputs = [
                   pkgs.coreutils
                   pkgs.bash
+                  pkgs.util-linux
                 ];
               }
               ''
@@ -177,6 +196,55 @@
                 ${isBusyPkg}/bin/automata-is-busy | grep -q "load average"
                 printf '0.10 0.10 0.10 1/100 123\n' > "$tmp/loadavg"
 
+                # T3 thread state, read through fake runuser and t3 commands.
+                mkdir -p "$tmp/bin"
+                cat > "$tmp/bin/fake-runuser" <<'EOF'
+                #!${pkgs.bash}/bin/bash
+                [ "$1 $2 $3" = "-u james --" ] || exit 1
+                shift 3
+                exec "$@"
+                EOF
+                cat > "$tmp/bin/t3" <<'EOF'
+                #!${pkgs.bash}/bin/bash
+                [ "$*" = "thread list --json" ] || exit 1
+                printf '%s' "$FAKE_THREADS"
+                EOF
+                chmod +x "$tmp/bin/fake-runuser" "$tmp/bin/t3"
+
+                busy_with_threads() {
+                  FAKE_THREADS="$1" PATH="$tmp/bin:$PATH" AUTOMATA_SKIP_T3_CHECK=0 \
+                    AUTOMATA_RUNUSER_CMD="$tmp/bin/fake-runuser" \
+                    ${isBusyPkg}/bin/automata-is-busy
+                }
+
+                for threads in \
+                  '[]' \
+                  '[{"status":"idle"},{"status":"completed","pendingBackgroundTasks":[]}]' \
+                  '{"threads":[{"status":"idle"},{"status":"completed"}]}'; do
+                  if busy_with_threads "$threads"; then
+                    echo "inactive t3 threads marked busy: $threads"
+                    exit 1
+                  fi
+                done
+                for threads in \
+                  '[{"status":"idle"},{"status":"running"}]' \
+                  '{"threads":[{"status":"running"}]}' \
+                  '[{"status":"idle","pendingBackgroundTasks":[{"id":"task"}]}]'; do
+                  busy_with_threads "$threads" | grep -q "active t3 threads: 1"
+                done
+
+                # A fresh PTY owned by the unprivileged build user marks busy; one past
+                # the idle threshold does not. The empty directory case is covered above.
+                export AUTOMATA_DEV_PTS_DIR=/dev/pts
+                script -qec ${isBusyPkg}/bin/automata-is-busy /dev/null < /dev/null \
+                  | grep -q "active non-root terminal: /dev/pts/"
+                if AUTOMATA_TTY_IDLE_MINUTES=0 \
+                  script -qec ${isBusyPkg}/bin/automata-is-busy /dev/null < /dev/null; then
+                  echo "PTY past the idle threshold marked busy"
+                  exit 1
+                fi
+                export AUTOMATA_DEV_PTS_DIR="$tmp/pts"
+
                 # Auto-upgrade tests.
                 cat > "$tmp/fake-rebuild.sh" <<'EOF'
                 #!${pkgs.bash}/bin/bash
@@ -222,6 +290,63 @@
                 [ "$(wc -l < "$tmp/rebuild.log")" -eq 2 ]
                 grep -q "^build --flake" "$tmp/rebuild.log"
                 grep -q "^switch --flake" "$tmp/rebuild.log"
+
+                # Reboot window tests, run with the system already up to date.
+                export AUTOMATA_LS_REMOTE_CMD="printf 'aaa\trefs/heads/main\n'"
+                export AUTOMATA_ALLOW_REBOOT=1
+                export AUTOMATA_REBOOT_CMD="touch $tmp/rebooted"
+                touch "$tmp/old" "$tmp/new"
+
+                link_systems() {
+                  for item in kernel initrd kernel-modules; do
+                    ln -sfn "$tmp/old" "$tmp/booted/$item"
+                    ln -sfn "$tmp/old" "$tmp/current/$item"
+                  done
+                }
+                # Usage: expect_reboot yes|no PACKAGE HH:MM [EXPECTED_OUTPUT]
+                expect_reboot() {
+                  rm -f "$tmp/rebooted"
+                  AUTOMATA_NOW_HHMM="$3" "$2/bin/automata-auto-upgrade" > "$tmp/upgrade.txt"
+                  local actual=no
+                  if [ -e "$tmp/rebooted" ]; then actual=yes; fi
+                  if [ "$actual" != "$1" ] || ! grep -q "''${4:-}" "$tmp/upgrade.txt"; then
+                    echo "at $3 expected reboot=$1 output=''${4:-any}, got reboot=$actual output:"
+                    cat "$tmp/upgrade.txt"
+                    exit 1
+                  fi
+                }
+
+                # Identical kernel, initrd, and modules never reboot.
+                link_systems
+                expect_reboot no ${autoUpgradePkg} 04:00
+
+                # A change to any one of them reboots inside the window.
+                for changed in kernel initrd kernel-modules; do
+                  link_systems
+                  ln -sfn "$tmp/new" "$tmp/current/$changed"
+                  expect_reboot yes ${autoUpgradePkg} 04:00 "rebooting into"
+                done
+
+                link_systems
+                ln -sfn "$tmp/new" "$tmp/current/kernel"
+                for now in 03:00 05:00; do
+                  expect_reboot yes ${autoUpgradePkg} "$now" "rebooting into"
+                done
+                for now in 02:59 05:01 12:00; do
+                  expect_reboot no ${autoUpgradePkg} "$now" "outside window"
+                done
+
+                # Busy inside the window defers the reboot.
+                AUTOMATA_PROC_LIST_CMD="printf '300 claude claude\n'" \
+                  expect_reboot no ${autoUpgradePkg} 04:00 "deferred while busy"
+
+                # A window spanning midnight.
+                for now in 23:00 01:30 02:00; do
+                  expect_reboot yes ${midnightUpgradePkg} "$now" "rebooting into"
+                done
+                for now in 22:59 02:01 12:00; do
+                  expect_reboot no ${midnightUpgradePkg} "$now" "outside window"
+                done
 
                 # ai-auth-status prints all six login commands.
                 HOME="$tmp/home" ${authStatusPkg}/bin/ai-auth-status > "$tmp/auth.txt"

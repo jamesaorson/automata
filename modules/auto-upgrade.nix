@@ -27,6 +27,7 @@ let
       dev_pts_dir="''${AUTOMATA_DEV_PTS_DIR:-/dev/pts}"
       skip_t3="''${AUTOMATA_SKIP_T3_CHECK:-0}"
       skip_proc="''${AUTOMATA_SKIP_PROC_CHECK:-0}"
+      runuser_cmd="''${AUTOMATA_RUNUSER_CMD:-runuser}"
       proc_list_cmd="''${AUTOMATA_PROC_LIST_CMD:-}"
       target_user="${cfg.user}"
 
@@ -41,7 +42,7 @@ let
       fi
 
       if [ "$skip_t3" != "1" ] && command -v t3 >/dev/null 2>&1; then
-        threads_json="$(timeout 5s runuser -u "$target_user" -- t3 thread list --json 2>/dev/null || true)"
+        threads_json="$(timeout 5s "$runuser_cmd" -u "$target_user" -- t3 thread list --json 2>/dev/null || true)"
         if [ -n "$threads_json" ]; then
           active_threads="$(
             printf '%s' "$threads_json" \
