@@ -45,10 +45,11 @@ gh run list --workflow image.yml
 gh run download <run-id> -n sd-image-heron -D build
 ```
 
-Publishing a GitHub release also runs the workflow and attaches both files to that release:
+Publishing a GitHub release also runs the workflow and attaches the image and checksum to that release. GitHub limits release assets to 2 GiB each, so the image is attached in parts; join them after downloading:
 
 ```bash
 gh release download <tag> -p 'heron.img.zst*' -D build
+cat build/heron.img.zst.part-* > build/heron.img.zst
 ```
 
 Verify the checksum before flashing:

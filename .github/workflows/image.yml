@@ -65,4 +65,6 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           sha256sum --check "$HOST.img.zst.sha256"
-          gh release upload "$TAG" "$HOST.img.zst" "$HOST.img.zst.sha256" --clobber
+          # Release assets must be under 2 GiB each; the image is larger.
+          split --bytes=1900M "$HOST.img.zst" "$HOST.img.zst.part-"
+          gh release upload "$TAG" "$HOST.img.zst.part-"* "$HOST.img.zst.sha256" --clobber
