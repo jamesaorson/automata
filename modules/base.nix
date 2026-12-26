@@ -20,8 +20,8 @@
     };
     gc = {
       automatic = true;
-      dates = "weekly";
-      options = "--delete-older-than 14d";
+      dates = "daily";
+      options = "--delete-older-than 3d";
     };
   };
 
@@ -139,7 +139,12 @@
     enable = true;
     autoPrune = {
       enable = true;
-      dates = "weekly";
+      dates = "daily";
+      # Volumes are never pruned; only things unused for 3 days are.
+      flags = [
+        "--all"
+        "--filter=until=72h"
+      ];
     };
   };
 

@@ -13,7 +13,10 @@
   networking.hostName = "heron";
   nixpkgs.hostPlatform = "aarch64-linux";
 
-  boot.loader.raspberry-pi.bootloader = "kernel";
+  boot.loader.raspberry-pi = {
+    bootloader = "kernel";
+    configurationLimit = 2;
+  };
 
   hardware.raspberry-pi.wireless.brcmfmac-options.enable = true;
 
