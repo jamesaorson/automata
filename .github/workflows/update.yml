@@ -20,25 +20,29 @@ jobs:
             experimental-features = nix-command flakes
       - name: Update flake inputs
         run: nix flake update
-      - name: Open pull request if flake.lock changed
+      - name: Update custom CLIs
+        run: |
+          # Each CLI updates independently, so keep whatever succeeded.
+          scripts/update-clis.sh || echo "::warning::some CLIs could not be updated; see the log above"
+      - name: Open pull request if anything changed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet flake.lock; then
-            echo "flake.lock unchanged"
+          if git diff --quiet flake.lock pkgs; then
+            echo "flake.lock and pkgs unchanged"
             exit 0
           fi
           branch="chore/flake-update-$(date -u +%Y-%m-%d)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$branch"
-          git add flake.lock
-          git commit -s -m "chore: update flake inputs"
+          git add flake.lock pkgs
+          git commit -s -m "chore: update flake inputs and clis"
           git push -f origin "$branch"
           if ! gh pr view "$branch" >/dev/null 2>&1; then
             gh pr create \
               --base main \
               --head "$branch" \
-              --title "chore: update flake inputs" \
-              --body "Automated weekly flake.lock update."
+              --title "chore: update flake inputs and clis" \
+              --body "Automated weekly update of flake.lock and the custom CLIs in pkgs/."
           fi

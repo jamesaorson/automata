@@ -135,11 +135,23 @@
                 find . -name '*.nix' -print0 | xargs -0 nixfmt --check
                 statix check .
                 deadnix --fail .
-                if [ -d scripts ]; then
-                  find scripts -type f \
-                    \( -name '*.sh' -o -exec grep -qE '^#!.*\b(ba|da|k)?sh\b' {} \; \) \
-                    -print0 | xargs -0 -r shellcheck
-                fi
+                find scripts tests -type f \
+                  \( -name '*.sh' -o -exec grep -qE '^#!.*\b(ba|da|k)?sh\b' {} \; \) \
+                  -print0 | xargs -0 -r shellcheck
+                touch "$out"
+              '';
+
+          update-clis =
+            pkgs.runCommand "check-update-clis"
+              {
+                nativeBuildInputs = [
+                  pkgs.curl
+                  pkgs.jq
+                  pkgs.openssl
+                ];
+              }
+              ''
+                bash ${self}/tests/update-clis.sh
                 touch "$out"
               '';
 
