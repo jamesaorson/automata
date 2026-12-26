@@ -140,7 +140,7 @@
     autoPrune = {
       enable = true;
       dates = "daily";
-      # Volumes are never pruned; only things unused for 3 days are.
+      # Unused containers and images only, by creation date. Volumes are kept.
       flags = [
         "--all"
         "--filter=until=72h"
