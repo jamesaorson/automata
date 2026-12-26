@@ -17,6 +17,7 @@ Declarative NixOS configurations for small autonomous development machines.
 - `modules/ai-clis.nix` — Coding CLI tools and `ai-auth-status` headless login helper.
 - `modules/auto-upgrade.nix` — Idle-aware scheduled flake self-upgrade (`automata-is-busy`, `automata-auto-upgrade`, systemd timer).
 - `pkgs/` — Standalone derivations for CLIs packaged directly from upstream binaries (`agy`, `grok-cli`, `t3-cli`).
+- `scripts/update-clis.sh` — Updates versions and SRI hashes in `pkgs/` from upstream releases (also run by the weekly update workflow).
 - `tests/makefile.sh` — Tests for the remote operations `make` targets (part of `gmake check`).
 - `tests/host.nix` — NixOS VM integration test (`packages.<system>.vm-test`).
 
@@ -57,6 +58,19 @@ Verify the checksum before flashing:
 ```bash
 cd build
 sha256sum --check heron.img.zst.sha256   # macOS: shasum -a 256 -c heron.img.zst.sha256
+```
+
+## Updating Custom CLIs
+
+`scripts/update-clis.sh` needs `curl`, `jq`, and `openssl`, but not Nix:
+
+```bash
+# Report available updates without changing files
+scripts/update-clis.sh --dry-run
+
+# Update versions and hashes, then confirm the packages still build
+scripts/update-clis.sh
+gmake build/clis
 ```
 
 ## Flashing `heron`
