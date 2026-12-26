@@ -115,6 +115,7 @@
                   pkgs.nixfmt
                   pkgs.statix
                   pkgs.deadnix
+                  pkgs.shellcheck
                 ];
               }
               ''
@@ -122,6 +123,21 @@
                 find . -name '*.nix' -print0 | xargs -0 nixfmt --check
                 statix check .
                 deadnix --fail .
+                shellcheck scripts/*.sh tests/*.sh
+                touch "$out"
+              '';
+
+          update-clis =
+            pkgs.runCommand "check-update-clis"
+              {
+                nativeBuildInputs = [
+                  pkgs.curl
+                  pkgs.jq
+                  pkgs.openssl
+                ];
+              }
+              ''
+                bash ${self}/tests/update-clis.sh
                 touch "$out"
               '';
 
