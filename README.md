@@ -26,7 +26,7 @@ Declarative NixOS configurations for small autonomous development machines.
 On Linux with Nix installed, `make` invokes `nix` directly. On macOS, `gmake` runs inside a `linux/arm64` `nixos/nix` Docker container backed by a persistent `automata-nix` volume.
 
 ```bash
-# Check formatting, lint, upgrade/auth scripts, and remote operations targets
+# Check formatting, lint, workflows, upgrade/auth scripts, and remote operations targets
 gmake check
 
 # Build the heron system toplevel
@@ -34,6 +34,30 @@ gmake build HOST=heron
 
 # Build a flashable Raspberry Pi 5 SD image (writes build/heron.img.zst)
 gmake image HOST=heron
+```
+
+### Building in CI
+
+The `image` workflow builds the same image on an ARM runner. Trigger it by hand, then download the artifact once the run finishes:
+
+```bash
+gh workflow run image.yml -f host=heron
+gh run list --workflow image.yml
+gh run download <run-id> -n sd-image-heron -D build
+```
+
+Publishing a GitHub release also runs the workflow and attaches the image and checksum to that release. GitHub limits release assets to 2 GiB each, so the image is attached in parts; join them after downloading:
+
+```bash
+gh release download <tag> -p 'heron.img.zst*' -D build
+cat build/heron.img.zst.part-* > build/heron.img.zst
+```
+
+Verify the checksum before flashing:
+
+```bash
+cd build
+sha256sum --check heron.img.zst.sha256   # macOS: shasum -a 256 -c heron.img.zst.sha256
 ```
 
 ## Updating Custom CLIs
@@ -176,6 +200,7 @@ Auto-upgrades stay active after `deploy` and `rollback`: once idle, the host swi
 2. Set `networking.hostName`, `nixpkgs.hostPlatform`, `fileSystems`, `automata.autoUpgrade.flake = "github:jamesaorson/automata#<name>"`, and `system.stateVersion`.
 3. Register `nixosConfigurations.<name>` (and optionally `sd-image-<name>`) in `flake.nix`.
 4. Add `make build HOST=<name>` to `.github/workflows/check.yml`.
+5. If the host has an `sd-image-<name>` output, add `<name>` to the `host` options in `.github/workflows/image.yml`.
 
 ## License
 
